@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euxo pipefail
+
+REPO_URL="${repo_url}"
+
+dnf update -y
+dnf install -y nginx git
+
+# Install Node.js 18 LTS
+curl -fsSL https://rpm.nodesource.com/setup_18.x | bash -
+dnf install -y nodejs
+
+systemctl enable nginx
+
+# Fetch project
+mkdir -p /opt/vue-app
+if [ ! -d /opt/vue-app/.git ]; then
+  git clone "$REPO_URL" /opt/vue-app
+else
+  cd /opt/vue-app && git pull --rebase
+fi
+
+cd /opt/vue-app/app
+npm install --legacy-peer-deps
+npm run build
+
+# Deploy to Nginx web root
+rm -rf /usr/share/nginx/html/*
+cp -r dist/* /usr/share/nginx/html/
+
+# Nginx SPA config
+cat >/etc/nginx/conf.d/vue.conf <<'CONF'
+server {
+  listen 80;
+  server_name _;
+  root /usr/share/nginx/html;
+  index index.html;
+  location / { try_files $uri $uri/ /index.html; }
+}
+CONF
+
+nginx -t
+systemctl restart nginx
